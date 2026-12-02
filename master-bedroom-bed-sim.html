@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>主寝室ベッド配置シミュレーション（実寸検証）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; font-family:'Noto Sans JP', sans-serif; background:#202226; }
+  #app { position:fixed; inset:0; }
+  canvas { display:block; }
+  .panel {
+    position:absolute; background:rgba(255,255,255,0.96); border-radius:10px;
+    box-shadow:0 4px 18px rgba(0,0,0,0.35); padding:10px 12px; color:#222;
+  }
+  #ui-left { top:10px; left:10px; width:252px; max-height:calc(100% - 20px); overflow-y:auto; }
+  #ui-left h1 { font-size:14px; margin:0 0 2px; line-height:1.35; }
+  #ui-left .sub { font-size:10.5px; color:#555; margin-bottom:8px; line-height:1.5; }
+  .sec-title { font-size:11px; font-weight:700; color:#444; margin:10px 0 4px; border-top:1px solid #e2e2e2; padding-top:8px; }
+  .sec-title:first-of-type { border-top:none; padding-top:0; }
+  .btn-row { display:flex; flex-wrap:wrap; gap:5px; }
+  button {
+    font-family:'Noto Sans JP', sans-serif; font-size:11.5px; padding:6px 9px; border-radius:6px;
+    border:1px solid #c9ccd1; background:#f4f5f7; color:#222; cursor:pointer; line-height:1.3;
+  }
+  button:hover { background:#e8ebef; }
+  button.active { background:#2f5fb3; border-color:#2f5fb3; color:#fff; font-weight:700; }
+  button.warn.active { background:#b3542f; border-color:#b3542f; }
+  #ui-right { top:10px; right:10px; width:372px; max-width:calc(100vw - 290px); max-height:calc(100% - 20px); overflow-y:auto; }
+  #ui-right h2 { font-size:12.5px; margin:0 0 6px; }
+  table.verify { border-collapse:collapse; width:100%; font-size:11px; }
+  table.verify th, table.verify td { border:1px solid #cfd3d9; padding:3.5px 5px; text-align:center; line-height:1.35; }
+  table.verify th { background:#eef1f5; font-weight:700; }
+  table.verify td.item { text-align:left; background:#f8f9fa; font-weight:500; white-space:nowrap; }
+  table.verify td.hl, table.verify th.hl { background:#ffedb5; }
+  .reco { margin-top:9px; font-size:11.5px; line-height:1.65; background:#eef6ee; border:1px solid #bcd8bc; border-radius:7px; padding:7px 9px; }
+  .reco b { color:#256b25; }
+  .legend { margin-top:9px; font-size:10.5px; line-height:1.6; color:#333; }
+  .legend b.k { color:#256b25; } .legend b.t { color:#b3542f; }
+  #hint { position:absolute; bottom:10px; left:10px; font-size:10.5px; color:#ddd; background:rgba(0,0,0,0.45); padding:5px 9px; border-radius:6px; }
+  @media (max-width: 900px) {
+    #ui-right { display:none; }
+    #ui-left { width:216px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div class="panel" id="ui-left">
+  <h1>主寝室 7.3帖 × ニトリFB501<br>ベッド配置シミュレーション</h1>
+  <div class="sub">室内有効寸法（内法）3,540 × 3,315mm<br>＝壁芯 3,640 × 3,415mm − 壁厚100mm<br>ベッド全体 2,310 × 2,090mm（展示8点 ¥225,940）</div>
+
+  <div class="sec-title">配置パターン</div>
+  <div class="btn-row">
+    <button id="patA" class="active">A：背もたれ東（推奨）</button>
+    <button id="patB">B：背もたれ南（窓側）</button>
+    <button id="patC">C：背もたれ西</button>
+  </div>
+
+  <div class="sec-title">視点プリセット</div>
+  <div class="btn-row">
+    <button data-view="1">①入口から</button>
+    <button data-view="2">②ベッド正面</button>
+    <button data-view="3">③窓側から入口方向</button>
+    <button data-view="4">④斜め上俯瞰</button>
+    <button data-view="5">⑤真上（寸法）</button>
+  </div>
+
+  <div class="sec-title">開閉シミュレーション</div>
+  <div class="btn-row">
+    <button id="tglDoor">入口ドアを開く</button>
+    <button id="tglCloset">クローゼット折戸を開く</button>
+    <button id="tglDrawer">ベッド引出しを開く</button>
+  </div>
+
+  <div class="sec-title">表示</div>
+  <div class="btn-row">
+    <button id="tglDims" class="active">寸法表示 ON</button>
+    <button id="tglCeil" class="active">天井あり</button>
+  </div>
+</div>
+
+<div class="panel" id="ui-right">
+  <h2>配置検証表（単位：mm）</h2>
+  <table class="verify" id="vtab">
+    <tr><th class="item">項目</th><th data-col="A">A（東）</th><th data-col="B">B（南）</th><th data-col="C">C（西）</th></tr>
+    <tr><td class="item">側面通路（広い側）</td><td data-col="A">北 505</td><td data-col="B">東 615</td><td data-col="C">北 885</td></tr>
+    <tr><td class="item">側面通路（狭い側）</td><td data-col="A">南 500</td><td data-col="B">西 615</td><td data-col="C">南 120</td></tr>
+    <tr><td class="item">足元通路</td><td data-col="A">1,450</td><td data-col="B">1,225</td><td data-col="C">1,450</td></tr>
+    <tr><td class="item">クローゼット開閉</td><td data-col="A">○（折戸の張り出し約430 ＜ 505）</td><td data-col="B">○</td><td data-col="C">○</td></tr>
+    <tr><td class="item">引出し開閉</td><td data-col="A">△（通路500 ＜ 行程550、約9割まで開く）</td><td data-col="B">○</td><td data-col="C">○（北側885）</td></tr>
+    <tr><td class="item">入口ドア干渉</td><td data-col="A">○</td><td data-col="B">○</td><td data-col="C">△（開閉軌跡まで約20mmとギリギリ）</td></tr>
+    <tr><td class="item">暖房パネル干渉</td><td data-col="A">○（500離れる）</td><td data-col="B">✗（背もたれがパネル前面を覆う）</td><td data-col="C">○（120で接触回避、ただし近接）</td></tr>
+    <tr><td class="item">窓の開閉</td><td data-col="A">△（東の小窓はクッション裏で手が届きにくい）</td><td data-col="B">✗（南窓がクッション裏）</td><td data-col="C">○</td></tr>
+  </table>
+
+  <div class="reco"><b>推奨配置はA。</b>暖房パネル・窓・入口ドアと干渉しない唯一の配置。グレーのアクセントクロスが背もたれ側に来て部屋の意匠どおりで、竣工図の想定レイアウトとも一致する。弱点は引出しが全開にならないことと、エアコンが頭側の壁にあること（風向き調整で対応）。</div>
+
+  <div class="legend">
+    <b class="k">■ 確定寸法（竣工図・展示価格表より）</b><br>
+    壁芯 3,640 × 3,415mm／ベッド全体 2,310 × 2,090mm／シングルフレーム幅1,000・セミダブルフレーム幅1,210／マットレス幅 970・1,200／窓・暖房パネル・クローゼット・入口ドアの位置<br>
+    <b class="t">■ 推定寸法（資料から確認できないため暫定）</b><br>
+    壁厚100mm → 内法 3,540 × 3,315mm／天井高 2,400mm／フレーム上面 250mm・マットレス厚 220mm（上面470mm）・クッション上面 950mm（写真比率）／アーム高 550mm・フットボード高 500mm／ドア高さ 2,000mm／窓の大きさは型番からの推定<br>
+    ※価格表の「約110cm」はコンセント付きアームの<b>長さ</b>（頭側から1,100mm）であり、背もたれの高さではありません。
+  </div>
+</div>
+
+<div id="hint">ドラッグ：回転 ／ ホイール・ピンチ：ズーム ／ 右ドラッグ・2本指：パン　｜　方角：右＝東、奥＝北</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   座標系：論理座標 x=東(0〜3540), n=北(0〜3315), h=高さ
+   Three.js へは (x, h, -n) で写像する（three.x=東, three.y=高さ, three.z=-北）
+   → 右手系が保たれ、入口から見て北壁のクローゼットが左手に来る
+   ============================================================ */
+const RW = 3540, RD = 3315, RH = 2400; // 内法・天井高(推定)
+
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2c30);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 10, 60000);
+camera.position.set(250, 1500, -2880);
+camera.up.set(0,1,0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(2200, 300, -1500);
+controls.enableDamping = true;
+controls.maxDistance = 20000;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 0.95));
+const dir = new THREE.DirectionalLight(0xffffff, 1.6);
+dir.position.set(2500, 5000, -1500);
+scene.add(dir);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.45);
+fill.position.set(-2000, 3000, -4500);
+scene.add(fill);
+
+/* ---------- キャンバステクスチャ ---------- */
+function canvasTex(w, h, draw, rx=1, ry=1){
+  const c = document.createElement('canvas'); c.width=w; c.height=h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const floorTex = canvasTex(512, 512, (g,w,h)=>{
+  g.fillStyle = '#e9e3d5'; g.fillRect(0,0,w,h);
+  const tones = ['#ece5d6','#e6ddcb','#eee7d9','#e3dac6'];
+  const ph = 64;
+  for(let r=0;r<h/ph;r++){
+    g.fillStyle = tones[r%4]; g.fillRect(0, r*ph, w, ph);
+    g.fillStyle = 'rgba(120,105,80,0.55)'; g.fillRect(0, r*ph, w, 2);
+    const joint = ((r*197)%w);
+    g.fillRect(joint, r*ph, 2, ph);
+    g.strokeStyle = 'rgba(150,135,105,0.16)';
+    for(let i=0;i<5;i++){ g.beginPath(); const yy=r*ph+8+i*12+((r*31+i*17)%7); g.moveTo(0,yy); g.bezierCurveTo(w*0.3,yy+2,w*0.6,yy-2,w,yy+1); g.stroke(); }
+  }
+}, 3, 3);
+const woodTex = canvasTex(256, 256, (g,w,h)=>{
+  g.fillStyle = '#b7ada0'; g.fillRect(0,0,w,h);
+  for(let i=0;i<46;i++){
+    g.strokeStyle = `rgba(${90+((i*37)%40)},${82+((i*29)%34)},${70+((i*23)%28)},${0.10+((i*13)%10)/60})`;
+    g.lineWidth = 1+((i*7)%3);
+    g.beginPath(); const x=(i*53)%w; g.moveTo(x,0); g.bezierCurveTo(x+6,h*0.3,x-6,h*0.6,x+3,h); g.stroke();
+  }
+  for(let i=0;i<16;i++){ g.fillStyle='rgba(255,250,240,0.05)'; g.fillRect((i*67)%w,0,10,h); }
+}, 1, 1);
+const cushionTex = canvasTex(256, 256, (g,w,h)=>{
+  g.fillStyle = '#9aa0a4'; g.fillRect(0,0,w,h);
+  for(let i=0;i<900;i++){ g.fillStyle=`rgba(255,255,255,${Math.random()*0.03})`; g.fillRect(Math.random()*w, Math.random()*h, 2, 2); }
+  const cols=4, rows=3;
+  for(let cx=0;cx<cols;cx++) for(let ry=0;ry<rows;ry++){
+    const x=(cx+0.5)*w/cols, y=(ry+0.5)*h/rows;
+    const gr=g.createRadialGradient(x,y,1,x,y,13);
+    gr.addColorStop(0,'rgba(40,44,48,0.85)'); gr.addColorStop(0.35,'rgba(70,75,80,0.45)'); gr.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=gr; g.beginPath(); g.arc(x,y,13,0,7); g.fill();
+    g.fillStyle='rgba(52,56,60,0.9)'; g.beginPath(); g.arc(x,y,3.2,0,7); g.fill();
+  }
+  g.strokeStyle='rgba(80,85,90,0.35)';
+  for(let cx=1;cx<cols;cx++){ g.beginPath(); g.moveTo(cx*w/cols,0); g.lineTo(cx*w/cols,h); g.stroke(); }
+}, 1, 1);
+const panelTex = canvasTex(256, 128, (g,w,h)=>{
+  g.fillStyle = '#f4f4f2'; g.fillRect(0,0,w,h);
+  g.fillStyle = '#c9ccce';
+  for(let x=10;x<w;x+=18) g.fillRect(x, 12, 5, h-24);
+  g.strokeStyle='#a9adb0'; g.strokeRect(1,1,w-2,h-2);
+}, 6, 1);
+
+/* ---------- マテリアル ---------- */
+const M = {
+  floor:   new THREE.MeshStandardMaterial({ map:floorTex, roughness:0.85 }),
+  wallW:   new THREE.MeshStandardMaterial({ color:0xf3f0ea, roughness:0.95 }),
+  wallG:   new THREE.MeshStandardMaterial({ color:0x8e9296, roughness:0.95 }),
+  ceil:    new THREE.MeshStandardMaterial({ color:0xf7f5f1, roughness:1 }),
+  wood:    new THREE.MeshStandardMaterial({ map:woodTex, roughness:0.8, side:THREE.DoubleSide }),
+  fabric:  new THREE.MeshStandardMaterial({ color:0x9aa0a4, roughness:1, side:THREE.DoubleSide }),
+  cushion: new THREE.MeshStandardMaterial({ map:cushionTex, roughness:1, side:THREE.DoubleSide }),
+  matt:    new THREE.MeshStandardMaterial({ color:0xf8f6f1, roughness:0.9, side:THREE.DoubleSide }),
+  pillow:  new THREE.MeshStandardMaterial({ color:0xfbfaf7, roughness:1, side:THREE.DoubleSide }),
+  glass:   new THREE.MeshStandardMaterial({ color:0xbdd6e4, roughness:0.15, metalness:0.1, transparent:true, opacity:0.4 }),
+  frameW:  new THREE.MeshStandardMaterial({ color:0xe8e8e6, roughness:0.6 }),
+  panel:   new THREE.MeshStandardMaterial({ map:panelTex, roughness:0.7 }),
+  white:   new THREE.MeshStandardMaterial({ color:0xf6f6f4, roughness:0.55 }),
+  dark:    new THREE.MeshStandardMaterial({ color:0x3c4043, roughness:0.6 }),
+  closetIn:new THREE.MeshStandardMaterial({ color:0xd9d4c9, roughness:1 }),
+  swing:   new THREE.MeshBasicMaterial({ color:0xff7043, transparent:true, opacity:0.22, side:THREE.DoubleSide, depthWrite:false }),
+};
+
+function box(w,h,d, mat, x,y,z, parent){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+  m.position.set(x,y,z); (parent||scene).add(m); return m;
+}
+
+/* ============================================================
+   部屋の構築（three座標: x=東, y=高さ, z=-北）
+   ============================================================ */
+const room = new THREE.Group(); scene.add(room);
+
+// 床（上面 y=0）
+box(RW, 40, RD, M.floor, RW/2, -20, -RD/2, room);
+
+// ---- 東壁 x=3540（グレー・アクセントクロス）壁厚100 → 中心 x=3590
+box(100, RH, 1900, M.wallG, 3590, RH/2, -950, room);           // 窓より南
+box(100, RH, 1055, M.wallG, 3590, RH/2, -2787.5, room);       // 窓より北
+box(100, 900, 360, M.wallG, 3590, 450, -2080, room);          // 窓下
+box(100, 400, 360, M.wallG, 3590, 2200, -2080, room);         // 窓上
+// 東の小窓（幅360×高1100, 窓台900, n=1900〜2260）すべり出し窓：枠＋ガラス
+box(30, 1140, 400, M.frameW, 3590, 1450, -2080, room);
+box(10, 1100, 360, M.glass, 3596, 1450, -2080, room);
+box(24, 60, 30, M.dark, 3612, 1450, -1935, room);             // ハンドル
+// エアコン室内機（東壁・南寄り n=150〜950, 高さ1900〜2200）
+box(250, 300, 800, M.white, 3540-125, 2050, -550, room);
+box(6, 26, 720, M.dark, 3540-252, 1945, -550, room);          // 吹出口ルーバー
+
+// ---- 南壁 n=0（中心 z=+50）白
+box(500, RH, 100, M.wallW, 250, RH/2, 50, room);
+box(1440, RH, 100, M.wallW, 2820, RH/2, 50, room);
+box(1600, 800, 100, M.wallW, 1300, 400, 50, room);            // 窓下
+box(1600, 500, 100, M.wallW, 1300, 2150, 50, room);           // 窓上
+// 南窓（幅1600×高1100, 窓台800, x=500〜2100）
+box(1640, 30, 40, M.frameW, 1300, 1900, 50, room);
+box(1640, 30, 40, M.frameW, 1300, 800, 50, room);
+box(30, 1130, 40, M.frameW, 500, 1350, 50, room);
+box(30, 1130, 40, M.frameW, 2100, 1350, 50, room);
+box(14, 1100, 10, M.glass, 1300, 1350, 50, room);
+box(16, 1100, 30, M.frameW, 1300, 1350, 50, room);            // 中央桟
+// 暖房パネル（x=400〜2200, 高さ550, 張り出し120 → 中心 z=-60）
+box(1800, 550, 120, M.panel, 1300, 275, -60, room);
+
+// ---- 北壁 n=3315（中心 z=-3365）白＋クローゼット
+box(250, RH, 100, M.wallW, 125, RH/2, -3365, room);
+box(690, RH, 100, M.wallW, 3195, RH/2, -3365, room);
+box(2600, 350, 100, M.wallW, 1550, 2225, -3365, room);        // クローゼット上部
+// クローゼット内部（前面 x=250〜2850, 奥行550 → z=-3315〜-3865）
+box(2600, 20, 550, M.closetIn, 1550, 10, -3590, room);        // 床
+box(2600, 100, 20, M.closetIn, 1550, 2100, -3855, room);      // 奥壁（上）
+box(2600, 2050, 20, M.closetIn, 1550, 1025, -3860, room);     // 奥壁
+box(20, 2050, 550, M.closetIn, 260, 1025, -3590, room);       // 側壁
+box(20, 2050, 550, M.closetIn, 2840, 1025, -3590, room);      // 側壁
+box(2600, 40, 400, M.closetIn, 1550, 1780, -3615, room);      // 枕棚
+const pipe = new THREE.Mesh(new THREE.CylinderGeometry(14,14,2500,12), M.dark);
+pipe.rotation.z = Math.PI/2; pipe.position.set(1550, 1700, -3615); room.add(pipe);
+
+// 折戸（開口2か所 × 2枚折戸）pivot方式で折りたたみ
+const closetUnits = [];
+function bifold(x0){
+  const g1 = new THREE.Group(); g1.position.set(x0, 0, -3315); room.add(g1);
+  const p1 = box(612, 2050, 34, M.wood, 306, 1025, 0, g1);
+  const g2 = new THREE.Group(); g2.position.set(612, 0, 0); g1.add(g2);
+  const p2 = box(612, 2050, 34, M.wood, 306, 1025, 0, g2);
+  box(40, 90, 14, M.dark, 560, 1000, 26, g1);                 // 取っ手1
+  box(40, 90, 14, M.dark, 52, 1000, 26, g2);                  // 取っ手2
+  closetUnits.push({ g1, g2 });
+  return g1;
+}
+bifold(250); bifold(1550);
+
+// ---- 西壁 x=0（中心 x=-50）白＋入口ドア開口 n=2450〜3270
+box(100, RH, 2450, M.wallW, -50, RH/2, -1225, room);
+box(100, RH, 45, M.wallW, -50, RH/2, -3292.5, room);
+box(100, 400, 820, M.wallW, -50, 2200, -2860, room);          // ドア上部
+// 入口ドア（ヒンジ北側 n=3270 → z=-3270、室内側へ90°回転）
+const doorPivot = new THREE.Group(); doorPivot.position.set(0, 0, -3270); room.add(doorPivot);
+box(40, 2000, 820, M.wood, 0, 1000, 410, doorPivot);
+box(120, 26, 26, M.dark, 34, 1000, 90, doorPivot);            // レバーハンドル
+// ドア開閉軌跡（半径820の扇形、床面）
+(function(){
+  const pts = [new THREE.Vector3(0,0,0)];
+  for(let i=0;i<=24;i++){ const a = Math.PI/2 * i/24; pts.push(new THREE.Vector3(Math.sin(a)*820, 0, Math.cos(a)*820)); }
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const idx = []; for(let i=1;i<pts.length-1;i++) idx.push(0, i, i+1);
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const fan = new THREE.Mesh(geo, M.swing); fan.position.set(0, 6, -3270); room.add(fan);
+  window.__swingFan = fan;
+})();
+
+// 天井（切替可能）
+const ceil = box(RW+200, 40, RD+200, M.ceil, RW/2, RH+20, -RD/2, room);
+
+/* ============================================================
+   ベッドセット（ローカル座標: u=幅方向 0〜2310, v=長さ方向 0=頭側〜2090=足元, 高さ）
+   鏡像行列は使わず、S/SDの並びを flip で組み替えたうえで回転＋平行移動のみで配置する
+   flip=false: シングル(0〜1000) + セミダブル(1000〜2210) + アーム(2210〜2310)、引出しは -u へ
+   flip=true : アーム(0〜100) + セミダブル(100〜1310) + シングル(1310〜2310)、引出しは +u へ
+   ============================================================ */
+const bed = new THREE.Group(); scene.add(bed);
+let drawer = null;      // 引出しグループ（buildBedで再生成）
+let drawerPull = -1;    // 引出しの引き出し方向（ローカルu符号）
+let curFlip = null;
+const drawerMat = new THREE.MeshStandardMaterial({ color:0xd8d2c6, roughness:0.9, side:THREE.DoubleSide });
+
+function buildBed(flip){
+  // 既存の子要素を破棄
+  while(bed.children.length){
+    const c = bed.children.pop();
+    c.traverse(o=>{ if(o.geometry) o.geometry.dispose(); });
+  }
+  curFlip = flip;
+  drawerPull = flip ? 1 : -1;
+  const Sc   = flip ? 1810 : 500;    // シングル中心u
+  const SDc  = flip ? 705  : 1605;   // セミダブル中心u
+  const SDlo = flip ? 100  : 1000, SDhi = flip ? 1310 : 2210;
+  const armc = flip ? 50   : 2260;   // アーム中心u
+
+  // シングルフレーム（引出しタイプ、幅1000、高さ250）
+  box(1000, 250, 2090, M.wood, Sc, 125, 1045, bed);
+  // 引出し（シングルの外側の長辺から 550 引き出す）
+  drawer = new THREE.Group(); bed.add(drawer);
+  const dBox = flip ? 2078 : 232, dPanel = flip ? 2328 : -18, dHandle = flip ? 2356 : -44;
+  box(500, 170, 1250, drawerMat, dBox, 105, 1045, drawer);    // 引出し箱（閉時はフレーム内に隠れる）
+  box(36, 190, 1300, M.wood, dPanel, 110, 1045, drawer);      // 前面パネル
+  box(14, 30, 320, M.dark, dHandle, 110, 1045, drawer);       // 取っ手
+  // セミダブルフレーム（レッグタイプ、幅1210）
+  box(1210, 90, 2090, M.wood, SDc, 205, 1045, bed);           // 床板部（上面250）
+  [[SDlo+60,60],[SDhi-60,60],[SDlo+60,2030],[SDhi-60,2030]].forEach(([x,z])=> box(70,160,70, M.wood, x, 80, z, bed)); // 脚4本
+  // マットレス（厚さ220・暫定、上面470）
+  box(970, 220, 1970, M.matt, Sc, 360, 1045, bed);            // シングル幅970
+  box(1200, 220, 1970, M.matt, SDc, 360, 1045, bed);          // セミダブル幅1200
+  // 背もたれクッション（厚さ180、上面950・暫定/写真比率、ボタン留め）頭側へ少し倒す
+  const cushS = box(970, 700, 180, M.cushion, Sc, 600, 100, bed);  cushS.rotation.x = -0.09;
+  const cushD = box(1200, 700, 180, M.cushion, SDc, 600, 100, bed); cushD.rotation.x = -0.09;
+  // 枕（各1つ、白）
+  const pilS = box(620, 130, 400, M.pillow, Sc, 535, 360, bed);  pilS.rotation.x = 0.07;
+  const pilD = box(620, 130, 400, M.pillow, SDc, 535, 360, bed); pilD.rotation.x = 0.07;
+  // コンセント付きアーム（SD外辺、頭側から長さ1100、高さ550・暫定）
+  box(100, 550, 1100, M.fabric, armc, 275, 550, bed);
+  box(84, 10, 150, M.white, armc, 556, 200, bed);             // コンセントプレート（天面）
+  box(10, 4, 26, M.dark, armc-20, 562, 200, bed);
+  box(10, 4, 26, M.dark, armc+20, 562, 200, bed);
+  // フットボード（シングル側の足元、幅1000×厚100×高500・暫定）
+  box(1000, 500, 100, M.wood, Sc, 250, 2040, bed);
+}
+
+/* ---------- 配置パターン（論理座標 x, n → three (x, 0, -n)、回転のみ） ---------- */
+const PATTERNS = {
+  A: { pos:[3540, 0, -2810], rotY:-Math.PI/2, flip:false },  // 背もたれ東、S北・SD南、アーム南辺
+  B: { pos:[2925, 0, 0],     rotY: Math.PI,   flip:true  },  // 背もたれ南、S西・SD東、アーム東辺
+  C: { pos:[0, 0, -120],     rotY: Math.PI/2, flip:true  },  // 背もたれ西、S北・SD南、アーム南辺
+};
+let curPattern = 'A';
+const bedAnim = { t:1, from:null, to:null };
+function applyBedTransform(p){
+  if(curFlip !== p.flip) buildBed(p.flip);
+  bed.position.set(p.pos[0], p.pos[1], p.pos[2]);
+  bed.rotation.set(0, p.rotY, 0);
+}
+function setPattern(name, animate=true){
+  curPattern = name;
+  const to = PATTERNS[name];
+  if(curFlip !== to.flip) buildBed(to.flip); // 並びの組み替えは即時（アニメーションは位置・回転のみ）
+  if(animate){
+    bedAnim.from = { pos:bed.position.toArray(), rotY:bed.rotation.y };
+    bedAnim.to = to; bedAnim.t = 0;
+  } else applyBedTransform(to);
+  document.querySelectorAll('#vtab [data-col]').forEach(el=>{
+    el.classList.toggle('hl', el.dataset.col === name);
+  });
+  ['A','B','C'].forEach(k=> document.getElementById('pat'+k).classList.toggle('active', k===name));
+  buildBedDims(name);
+}
+
+/* ============================================================
+   寸法表示（線＋テキストスプライト）
+   ============================================================ */
+function makeLabel(text, size=44, color='#123a7a'){
+  const c = document.createElement('canvas'); c.width=512; c.height=128;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.roundRect(6,14,500,100,18); g.fill();
+  g.strokeStyle = 'rgba(18,58,122,0.5)'; g.lineWidth=3; g.beginPath(); g.roundRect(6,14,500,100,18); g.stroke();
+  g.fillStyle = color; g.font = `700 ${size}px 'Noto Sans JP', sans-serif`;
+  g.textAlign='center'; g.textBaseline='middle'; g.fillText(text, 256, 66);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:t, depthTest:false, transparent:true }));
+  s.scale.set(760, 190, 1); s.renderOrder = 20;
+  return s;
+}
+const dimMat = new THREE.LineBasicMaterial({ color:0x2f5fb3 });
+function dimLine(pts, parent){
+  const geo = new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(...p)));
+  const l = new THREE.Line(geo, dimMat); parent.add(l); return l;
+}
+function passage(x1,z1,x2,z2,label,labelPos,parent){
+  dimLine([[x1,26,z1],[x2,26,z2]], parent);
+  const alongZ = Math.abs(z2-z1) > Math.abs(x2-x1);
+  const tick = (x,z)=> alongZ ? dimLine([[x-45,26,z],[x+45,26,z]], parent) : dimLine([[x,26,z-45],[x,26,z+45]], parent);
+  tick(x1,z1); tick(x2,z2);
+  const s = makeLabel(label, 40); s.position.set(labelPos[0], 60, labelPos[1]); parent.add(s);
+}
+
+// 部屋の内法（固定）z=-n
+const dimsRoom = new THREE.Group(); scene.add(dimsRoom);
+dimLine([[0,24,-60],[RW,24,-60]], dimsRoom);
+dimLine([[60,24,0],[60,24,-RD]], dimsRoom);
+const lb1 = makeLabel('内法 3,540', 42); lb1.position.set(1770, 70, -200); dimsRoom.add(lb1);
+const lb2 = makeLabel('内法 3,315', 42); lb2.position.set(230, 70, -1657); dimsRoom.add(lb2);
+
+// ベッド寸法＋通路（パターン毎に再構築）z=-n
+let dimsBed = null;
+function buildBedDims(name){
+  if(dimsBed){ scene.remove(dimsBed); dimsBed.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); }
+  dimsBed = new THREE.Group(); scene.add(dimsBed);
+  dimsBed.visible = dimsOn;
+  const fp = { A:[1450,-2810,3540,-500], B:[615,-2090,2925,0], C:[0,-2430,2090,-120] }[name]; // x1,z1,x2,z2
+  const [x1,z1,x2,z2] = fp, cx=(x1+x2)/2, cz=(z1+z2)/2;
+  dimLine([[x1,28,z1],[x2,28,z1],[x2,28,z2],[x1,28,z2],[x1,28,z1]], dimsBed);
+  const bl = makeLabel('ベッド 2,310 × 2,090', 40); bl.position.set(cx, 1180, cz); dimsBed.add(bl);
+  if(name==='A'){
+    passage(cx, z2, cx, -RD, '北 505', [cx, (z2-RD)/2], dimsBed);
+    passage(cx, 0, cx, z1, '南 500', [cx, z1/2], dimsBed);
+    passage(0, cz, x1, cz, '足元 1,450', [x1/2, cz], dimsBed);
+  } else if(name==='B'){
+    passage(x2, cz, RW, cz, '東 615', [(x2+RW)/2, cz], dimsBed);
+    passage(0, cz, x1, cz, '西 615', [x1/2, cz], dimsBed);
+    passage(cx, z1, cx, -RD, '足元 1,225', [cx, (z1-RD)/2], dimsBed);
+  } else {
+    passage(cx, z1, cx, -RD, '北 885', [cx, (z1-RD)/2], dimsBed);
+    passage(cx, 0, cx, z2, '南 120', [cx, -320], dimsBed);
+    passage(x2, cz, RW, cz, '足元 1,450', [(x2+RW)/2, cz], dimsBed);
+  }
+}
+
+/* ---------- 開閉アニメーション状態 ---------- */
+const anim = {
+  door:   { t:0, target:0 },
+  closet: { t:0, target:0 },
+  drawer: { t:0, target:0 },
+};
+function bindToggle(id, key, label){
+  const el = document.getElementById(id);
+  el.addEventListener('click', ()=>{
+    const a = anim[key]; a.target = a.target ? 0 : 1;
+    el.classList.toggle('active', !!a.target);
+    el.textContent = label + (a.target ? 'を閉じる' : 'を開く');
+  });
+}
+bindToggle('tglDoor', 'door', '入口ドア');
+bindToggle('tglCloset', 'closet', 'クローゼット折戸');
+bindToggle('tglDrawer', 'drawer', 'ベッド引出し');
+
+/* ---------- 表示トグル ---------- */
+let dimsOn = true;
+const tglDims = document.getElementById('tglDims');
+tglDims.addEventListener('click', ()=>{
+  dimsOn = !dimsOn;
+  dimsRoom.visible = dimsOn; if(dimsBed) dimsBed.visible = dimsOn;
+  if(window.__swingFan) window.__swingFan.visible = dimsOn;
+  tglDims.textContent = '寸法表示 ' + (dimsOn ? 'ON' : 'OFF');
+  tglDims.classList.toggle('active', dimsOn);
+});
+let ceilOn = true;
+const tglCeil = document.getElementById('tglCeil');
+function setCeil(on){
+  ceilOn = on; ceil.visible = on;
+  tglCeil.textContent = on ? '天井あり' : '天井なし';
+  tglCeil.classList.toggle('active', on);
+}
+tglCeil.addEventListener('click', ()=> setCeil(!ceilOn));
+
+/* ---------- パターンボタン ---------- */
+['A','B','C'].forEach(k=> document.getElementById('pat'+k).addEventListener('click', ()=> setPattern(k)));
+
+/* ---------- 視点プリセット ---------- */
+const camAnim = { t:1, fromP:null, toP:null, fromT:null, toT:null };
+function flyTo(pos, tgt, dur=0.9){
+  camAnim.fromP = camera.position.clone(); camAnim.toP = new THREE.Vector3(...pos);
+  camAnim.fromT = controls.target.clone(); camAnim.toT = new THREE.Vector3(...tgt);
+  camAnim.t = 0; camAnim.dur = dur;
+}
+function bedFrontView(){
+  if(curPattern==='A') flyTo([520, 1250, -1655], [3300, 500, -1655]);
+  if(curPattern==='B') flyTo([1770, 1250, -3020], [1770, 500, -150]);
+  if(curPattern==='C') flyTo([3020, 1250, -1275], [150, 500, -1275]);
+}
+document.querySelectorAll('[data-view]').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    const v = btn.dataset.view;
+    camera.up.set(0,1,0);
+    if(v==='1'){ setCeil(true); flyTo([250, 1500, -2880], [2200, 300, -1500]); }
+    if(v==='2'){ setCeil(true); bedFrontView(); }
+    if(v==='3'){ setCeil(true); flyTo([1750, 1500, -260], [1150, 450, -3150]); }
+    if(v==='4'){ setCeil(false); flyTo([5300, 4600, 2300], [1650, 0, -1750]); }
+    if(v==='5'){ setCeil(false); if(!dimsOn) tglDims.click(); camera.up.set(0,0,-1); flyTo([1770, 6200, -1658], [1770, 0, -1657]); }
+  });
+});
+
+/* ---------- メインループ ---------- */
+const clock = new THREE.Clock();
+function ease(t){ return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+function stepAnim(a, dt, speed=1.6){
+  const d = a.target - a.t;
+  if(Math.abs(d) < 0.001){ a.t = a.target; return; }
+  a.t += Math.sign(d) * Math.min(Math.abs(d), dt*speed);
+}
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  // ベッド配置アニメーション
+  if(bedAnim.t < 1 && bedAnim.from){
+    bedAnim.t = Math.min(1, bedAnim.t + dt/0.7);
+    const e = ease(bedAnim.t), f = bedAnim.from, t = bedAnim.to;
+    bed.position.set(
+      f.pos[0] + (t.pos[0]-f.pos[0])*e,
+      0,
+      f.pos[2] + (t.pos[2]-f.pos[2])*e
+    );
+    let dr = t.rotY - f.rotY;
+    dr = Math.atan2(Math.sin(dr), Math.cos(dr)); // 最短方向へ回す
+    bed.rotation.y = f.rotY + dr*e;
+  }
+  // カメラアニメーション
+  if(camAnim.t < 1){
+    camAnim.t = Math.min(1, camAnim.t + dt/(camAnim.dur||0.9));
+    const e = ease(camAnim.t);
+    camera.position.lerpVectors(camAnim.fromP, camAnim.toP, e);
+    controls.target.lerpVectors(camAnim.fromT, camAnim.toT, e);
+  }
+  // 開閉（z=-n 系での回転符号）
+  stepAnim(anim.door, dt); stepAnim(anim.closet, dt); stepAnim(anim.drawer, dt);
+  doorPivot.rotation.y = Math.PI/2 * ease(anim.door.t);   // 扉先端が南→東へ（室内側へ開く）
+  closetUnits.forEach(({g1, g2})=>{
+    const e = ease(anim.closet.t);
+    g1.rotation.y =  1.65 * e;      // クローゼット内側（-z）へ折れる
+    g2.rotation.y = -3.30 * e;      // 2枚目が折り返す
+  });
+  if(drawer) drawer.position.x = drawerPull * 550 * ease(anim.drawer.t);
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+setPattern('A', false);
+if(window.__swingFan) window.__swingFan.visible = dimsOn;
+flyTo([250, 1500, -2880], [2200, 300, -1500], 0.1);
+animate();
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
